@@ -1070,7 +1070,8 @@ export default function App() {
 
   /**
    * Care bubbles (right of Binky) + schedule reminders + realtime weather tips.
-   * Events: 9pm the night before + 1 hour before start. Never during.
+   * Events: 9pm the night before + 1 hour before start.
+   * Quiet from a plan’s start until its end, and no 9:00 guess for untimed plans.
    */
   useEffect(() => {
     let cancelled = false;

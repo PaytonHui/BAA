@@ -5,7 +5,9 @@ import { mergeDefaultCalendarEvents } from "./defaultCalendar";
 
 /**
  * Plan types (emoji shown on calendar + add form).
- * Reminders: 9pm the night before + 1 hour before start. Never during.
+ * Reminders: 9pm the night before + 1 hour before start.
+ * Never while a timed plan is between its start and end.
+ * A plan with no clock time only gets the night-before notice.
  * Legacy stored value `"other"` is treated as `"event"`.
  */
 export type ScheduleCategory =
@@ -1424,12 +1426,69 @@ function reminderMessage(
   return `${emoji} ${when}: “${e.title}” at ${timeLabel}.`;
 }
 
+/** Local calendar day `YYYY-MM-DD` for `now`. */
+function dayKey(now: Date): string {
+  return toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/**
+ * Start–end of a timed plan on `ymd`.
+ * No end clock means there is no span. An earlier end clock runs past midnight.
+ */
+function timedSpanOn(e: ScheduleEvent, ymd: string): { start: Date; end: Date } | null {
+  if (!e.time) return null;
+  const start = eventStartDate({ ...e, date: ymd });
+  const endMin = hhmmToMinutes(e.endTime);
+  if (!start || endMin == null) return null;
+  const end = new Date(start.getTime());
+  end.setHours(Math.floor(endMin / 60), endMin % 60, 0, 0);
+  const startMin = start.getHours() * 60 + start.getMinutes();
+  if (end.getTime() === start.getTime()) return null;
+  if (end.getTime() < start.getTime()) {
+    if (endMin >= startMin) return null;
+    end.setDate(end.getDate() + 1);
+  }
+  return { start, end };
+}
+
+/** True when `now` sits inside a saved plan’s start–end (not a built-in holiday). */
+export function scheduleInProgress(
+  events: ScheduleEvent[],
+  now = new Date()
+): boolean {
+  const today = dayKey(now);
+  const yestDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yest = dayKey(yestDate);
+  const t = now.getTime();
+  for (const e of events) {
+    if (!e?.time || String(e.id || "").startsWith("baa-default:")) continue;
+    const dates: string[] = [];
+    if (isYearlyEvent(e)) {
+      const range = yearlyOccurrenceRange(e, now.getFullYear());
+      if (range && today >= range.start && today <= range.end) dates.push(today);
+    } else if (isWeeklyEvent(e)) {
+      if (weeklyPaintDates(e).includes(today)) dates.push(today);
+    } else if (e.date === today || e.date === yest) {
+      dates.push(e.date);
+    }
+    for (const ymd of dates) {
+      const span = timedSpanOn(e, ymd);
+      if (!span) continue;
+      if (t >= span.start.getTime() && t < span.end.getTime()) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Events that should fire a care-bubble reminder now.
  *
- * Two slots only — never during the event:
+ * Two slots only — never while a plan is in progress:
  *  - eve: 9:00pm the night before, until midnight
- *  - hour: 1 hour before start, until start (not including start)
+ *  - hour: 1 hour before start, until start (timed plans only)
+ *
+ * A plan with no clock time does not get the morning “1 hour before 9:00” ping.
+ * If any timed plan is between its start and end, nothing else pings either.
  *
  * Example: tomorrow 4pm → tonight 9pm, and tomorrow 3pm.
  */
@@ -1437,6 +1496,7 @@ export function getDueReminders(
   events: ScheduleEvent[],
   now = new Date()
 ): DueReminder[] {
+  if (scheduleInProgress(events, now)) return [];
   const due: DueReminder[] = [];
   const t = now.getTime();
 
@@ -1474,7 +1534,8 @@ export function getDueReminders(
     ).getTime();
     const eveUntil = Math.min(dayStart, hourAt);
 
-    const slots: ReminderSlot[] = ["hour", "eve"];
+    // No clock time: the day is already on, so skip the fake 08:00–09:00 ping.
+    const slots: ReminderSlot[] = e.time ? ["hour", "eve"] : ["eve"];
     for (const slot of slots) {
       const reminderId = `${occKey}:${slot}`;
       if (wasReminded(reminderId)) continue;
@@ -1503,13 +1564,14 @@ export function getDueReminders(
 
 /**
  * Idle care may mention only today’s plans that have not started yet.
- * In-progress and finished events are not reminders (9pm + 1h slots
- * already cover those; never during / after).
+ * Nothing while a timed plan is between start and end. A plan with no
+ * clock time is the whole day, so it is not mentioned once that day begins.
  */
 export function careScheduleTitles(
   events: ScheduleEvent[],
   now = new Date()
 ): string[] {
+  if (scheduleInProgress(events, now)) return [];
   const today = toDateKey(now.getFullYear(), now.getMonth(), now.getDate());
   const titles: string[] = [];
   for (const e of events) {
@@ -1531,6 +1593,7 @@ export function careScheduleTitles(
       start = eventStartDate(e);
     }
     if (!start || occDate !== today) continue;
+    if (!e.time) continue;
     if (now.getTime() >= start.getTime()) continue;
     titles.push(e.title);
   }
@@ -2935,8 +2998,8 @@ export function categoriesByDate(
 
 /**
  * Unique plan glyphs per date, in that day’s event order (time, then title).
- * `max` caps how many different emojis the month grid shows
- * (small calendar 2, large 3).
+ * A finite `max` caps the month-grid cell (small 2, large 3).
+ * A non-finite max keeps every different glyph for the cursor tip.
  */
 export function emojisByDate(
   events: ScheduleEvent[],
@@ -2953,7 +3016,7 @@ export function emojisByDate(
     }
   }
   const map = new Map<string, string[]>();
-  const cap = Math.max(1, max);
+  const cap = Number.isFinite(max) ? Math.max(1, max) : Number.POSITIVE_INFINITY;
   for (const [d, list] of byDay) {
     list.sort(
       (a, b) =>

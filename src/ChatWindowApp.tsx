@@ -444,7 +444,7 @@ export default function ChatWindowApp() {
           calendarHint =
             `\n\n[For Binky calendar — REQUIRED machine lines, do not quote this block] Today=${todayKey()}. ` +
             `Categories: work|school|event|sport|family|friends. ` +
-            `Reminders: 9pm the night before and 1 hour before start (never during). ` +
+            `Reminders: 9pm the night before and 1 hour before start. No notice while a plan is between its start and end. Plans with no clock time only get the night-before notice. ` +
             `CRITICAL: Any time I ask to mark / add / schedule / remember / put something on the calendar, ` +
             `OR I paste an event flyer (Event Date / 賽事日期 / race / run with dates), ` +
             `you MUST end your reply with this EXACT line (no markdown code fence):\n` +

@@ -299,8 +299,8 @@ export function CalendarPanel({
 
   const catsByDate = useMemo(() => categoriesByDate(events), [events]);
   const glyphsByDate = useMemo(
-    () => emojisByDate(events, large ? 3 : 2),
-    [events, large]
+    () => emojisByDate(events, Number.POSITIVE_INFINITY),
+    [events]
   );
   const grid = useMemo(() => buildMonthGrid(year, month), [year, month]);
   const dayEvents = useMemo(
@@ -653,7 +653,9 @@ export function CalendarPanel({
               key >= rangeStart &&
               key <= rangeEnd;
             const dayCats = catsByDate.get(key) ?? [];
-            const dayGlyphs = glyphsByDate.get(key) ?? [];
+            const allGlyphs = glyphsByDate.get(key) ?? [];
+            // Cell stays short. The cursor tip lists every glyph on the day.
+            const dayGlyphs = allGlyphs.slice(0, large ? 3 : 2);
             const primary = dayCats[0];
             const primaryMeta = primary ? CATEGORY_META[primary] : null;
             // Member heart / Debut gradient heart / user bunny replace day number
@@ -667,8 +669,8 @@ export function CalendarPanel({
                 title={
                   dayMark
                     ? dayMark.label
-                    : dayGlyphs.length
-                      ? dayGlyphs.join(" ")
+                    : allGlyphs.length
+                      ? allGlyphs.join(" ")
                       : hkHoliday
                         ? "Hong Kong general holiday"
                         : undefined

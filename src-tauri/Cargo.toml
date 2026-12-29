@@ -1,6 +1,6 @@
 [package]
 name = "baa"
-version = "1.0.0"
+version = "1.0.1"
 description = "BAA — NewJeans lightstick desktop companion"
 authors = ["you"]
 edition = "2021"
